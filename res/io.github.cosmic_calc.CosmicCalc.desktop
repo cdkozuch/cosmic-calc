@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=COSMIC Calculator
+Comment=A native calculator for the COSMIC desktop
+Type=Application
+Exec=cosmic-calc
+Icon=accessories-calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculator;math;cosmic;
+StartupWMClass=io.github.cosmic_calc.CosmicCalc
