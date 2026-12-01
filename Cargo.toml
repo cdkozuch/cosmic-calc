@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
+rev = "009fb9d"
 features = [
     "tokio",
     "winit",
