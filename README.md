@@ -1,5 +1,8 @@
 # COSMIC Calculator (`cosmic-calc`)
 
+> [!WARNING]
+> This app was developed with the assistance of an LLM
+
 A lightweight, native Rust calculator for the **COSMIC** desktop environment using `libcosmic` and `wgpu`, packaged for easy installation with `cargo install` on **CachyOS** (and other Arch-based distributions).
 
 ## Features
