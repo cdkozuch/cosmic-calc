@@ -6,6 +6,9 @@ use cosmic::iced::{Alignment, Event, Length, Subscription};
 use cosmic::widget::{self, button, column, container, row, scrollable, text};
 use cosmic::{Application, Element};
 
+const MAX_EXPR_LEN: usize = 256;
+const MAX_HISTORY_LEN: usize = 100;
+
 pub struct CalculatorApp {
     core: Core,
     expression: String,
@@ -22,10 +25,8 @@ pub enum Message {
     InputOperator(&'static str),
     Backspace,
     Clear,
-    ClearEntry,
     Negate,
     Square,
-    Reciprocal,
     Evaluate,
     ToggleHistory,
     UseHistory(usize),
@@ -113,18 +114,31 @@ impl Application for CalculatorApp {
                     self.expression.clear();
                     self.just_evaluated = false;
                 }
-                self.expression.push(ch);
-                self.sync_display();
+                if self.expression.chars().count() < MAX_EXPR_LEN {
+                    self.expression.push(ch);
+                    self.sync_display();
+                } else {
+                    self.error = Some("Expression too long".to_string());
+                }
             }
             Message::InputOperator(op) => {
                 if self.just_evaluated {
                     self.just_evaluated = false;
                 }
-                if self.expression.is_empty() && op != "−" && op != "√" {
-                    self.expression.push('0');
+                let needed = if self.expression.is_empty() && op != "−" && op != "√" {
+                    1 + op.chars().count()
+                } else {
+                    op.chars().count()
+                };
+                if self.expression.chars().count() + needed <= MAX_EXPR_LEN {
+                    if self.expression.is_empty() && op != "−" && op != "√" {
+                        self.expression.push('0');
+                    }
+                    self.expression.push_str(op);
+                    self.sync_display();
+                } else {
+                    self.error = Some("Expression too long".to_string());
                 }
-                self.expression.push_str(op);
-                self.sync_display();
             }
             Message::Backspace => {
                 if self.just_evaluated {
@@ -140,30 +154,28 @@ impl Application for CalculatorApp {
                 self.display = "0".to_string();
                 self.just_evaluated = false;
             }
-            Message::ClearEntry => {
-                self.expression.clear();
-                self.display = "0".to_string();
-                self.just_evaluated = false;
-            }
             Message::Negate => {
                 if self.expression.starts_with("−(") && self.expression.ends_with(')') {
                     let inner = &self.expression["−(".len()..self.expression.len() - 1];
                     self.expression = inner.to_string();
+                    self.sync_display();
                 } else if !self.expression.is_empty() {
-                    self.expression = format!("−({})", self.expression);
+                    if self.expression.chars().count() + 3 <= MAX_EXPR_LEN {
+                        self.expression = format!("−({})", self.expression);
+                        self.sync_display();
+                    } else {
+                        self.error = Some("Expression too long".to_string());
+                    }
                 }
-                self.sync_display();
             }
             Message::Square => {
                 if !self.expression.is_empty() {
-                    self.expression = format!("({})^2", self.expression);
-                    self.evaluate_current();
-                }
-            }
-            Message::Reciprocal => {
-                if !self.expression.is_empty() {
-                    self.expression = format!("1÷({})", self.expression);
-                    self.evaluate_current();
+                    if self.expression.chars().count() + 4 <= MAX_EXPR_LEN {
+                        self.expression = format!("({})^2", self.expression);
+                        self.evaluate_current();
+                    } else {
+                        self.error = Some("Expression too long".to_string());
+                    }
                 }
             }
             Message::Evaluate => {
@@ -327,6 +339,9 @@ impl CalculatorApp {
         match evaluate(&self.expression) {
             Ok(val) => {
                 let formatted = format_number(val);
+                if self.history.len() >= MAX_HISTORY_LEN {
+                    self.history.remove(0);
+                }
                 self.history.push(HistoryEntry {
                     expression: self.expression.clone(),
                     result: formatted.clone(),

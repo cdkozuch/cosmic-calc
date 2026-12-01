@@ -1,5 +1,7 @@
 use std::fmt;
 
+const MAX_PARSE_DEPTH: usize = 64;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum CalcError {
     DivisionByZero,
@@ -42,8 +44,11 @@ pub fn evaluate(expr: &str) -> Result<f64, CalcError> {
     if tokens.is_empty() {
         return Ok(0.0);
     }
-    let mut parser = Parser { tokens: &tokens, pos: 0 };
-    let val = parser.parse_expr()?;
+    let mut parser = Parser {
+        tokens: &tokens,
+        pos: 0,
+    };
+    let val = parser.parse_expr(0)?;
     if parser.pos < parser.tokens.len() {
         return Err(CalcError::InvalidExpression);
     }
@@ -56,6 +61,13 @@ pub fn evaluate(expr: &str) -> Result<f64, CalcError> {
 pub fn format_number(val: f64) -> String {
     if val == 0.0 {
         return "0".to_string();
+    }
+    if !val.is_finite() {
+        return "Error".to_string();
+    }
+    let abs = val.abs();
+    if abs >= 1e15 || abs < 1e-10 {
+        return format!("{:.6e}", val);
     }
     // Clean up floating point representation noise (e.g. 0.1 + 0.2)
     let rounded = (val * 1e12).round() / 1e12;
@@ -136,17 +148,26 @@ impl<'a> Parser<'a> {
         tok
     }
 
-    fn parse_expr(&mut self) -> Result<f64, CalcError> {
-        let mut left = self.parse_term()?;
+    fn check_depth(depth: usize) -> Result<(), CalcError> {
+        if depth > MAX_PARSE_DEPTH {
+            Err(CalcError::InvalidExpression)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn parse_expr(&mut self, depth: usize) -> Result<f64, CalcError> {
+        Self::check_depth(depth)?;
+        let mut left = self.parse_term(depth)?;
         while let Some(tok) = self.peek() {
             match tok {
                 Token::Plus => {
                     self.next();
-                    left += self.parse_term()?;
+                    left += self.parse_term(depth)?;
                 }
                 Token::Minus => {
                     self.next();
-                    left -= self.parse_term()?;
+                    left -= self.parse_term(depth)?;
                 }
                 _ => break,
             }
@@ -154,17 +175,17 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_term(&mut self) -> Result<f64, CalcError> {
-        let mut left = self.parse_power()?;
+    fn parse_term(&mut self, depth: usize) -> Result<f64, CalcError> {
+        let mut left = self.parse_power(depth)?;
         while let Some(tok) = self.peek() {
             match tok {
                 Token::Mul => {
                     self.next();
-                    left *= self.parse_power()?;
+                    left *= self.parse_power(depth)?;
                 }
                 Token::Div => {
                     self.next();
-                    let right = self.parse_power()?;
+                    let right = self.parse_power(depth)?;
                     if right == 0.0 {
                         return Err(CalcError::DivisionByZero);
                     }
@@ -180,44 +201,46 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn parse_power(&mut self) -> Result<f64, CalcError> {
-        let base = self.parse_unary()?;
+    fn parse_power(&mut self, depth: usize) -> Result<f64, CalcError> {
+        Self::check_depth(depth)?;
+        let base = self.parse_unary(depth)?;
         if let Some(Token::Power) = self.peek() {
             self.next();
-            let exp = self.parse_power()?;
+            let exp = self.parse_power(depth + 1)?;
             Ok(base.powf(exp))
         } else {
             Ok(base)
         }
     }
 
-    fn parse_unary(&mut self) -> Result<f64, CalcError> {
+    fn parse_unary(&mut self, depth: usize) -> Result<f64, CalcError> {
+        Self::check_depth(depth)?;
         match self.peek() {
             Some(Token::Minus) => {
                 self.next();
-                Ok(-self.parse_unary()?)
+                Ok(-self.parse_unary(depth + 1)?)
             }
             Some(Token::Plus) => {
                 self.next();
-                self.parse_unary()
+                self.parse_unary(depth + 1)
             }
             Some(Token::Sqrt) => {
                 self.next();
-                let val = self.parse_unary()?;
+                let val = self.parse_unary(depth + 1)?;
                 if val < 0.0 {
                     return Err(CalcError::DomainError);
                 }
                 Ok(val.sqrt())
             }
-            _ => self.parse_primary(),
+            _ => self.parse_primary(depth),
         }
     }
 
-    fn parse_primary(&mut self) -> Result<f64, CalcError> {
+    fn parse_primary(&mut self, depth: usize) -> Result<f64, CalcError> {
         match self.next() {
             Some(Token::Number(n)) => Ok(n),
             Some(Token::LParen) => {
-                let val = self.parse_expr()?;
+                let val = self.parse_expr(depth + 1)?;
                 match self.next() {
                     Some(Token::RParen) => Ok(val),
                     _ => Err(CalcError::InvalidExpression),
@@ -251,5 +274,12 @@ mod tests {
         assert_eq!(evaluate("10 ÷ 0"), Err(CalcError::DivisionByZero));
         assert_eq!(format_number(0.1 + 0.2), "0.3");
         assert_eq!(format_number(42.0), "42");
+        assert_ne!(format_number(1e300), "inf");
+    }
+
+    #[test]
+    fn test_recursion_depth_limit() {
+        let deep = format!("{}1{}", "(".repeat(100), ")".repeat(100));
+        assert_eq!(evaluate(&deep), Err(CalcError::InvalidExpression));
     }
 }
